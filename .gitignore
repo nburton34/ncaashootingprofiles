@@ -1,0 +1,6 @@
+update.log
+update.bat
+_*.html
+_*.png
+__pycache__/
+.github/

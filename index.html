@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NCAA Shooting Profiles — 2s vs 3s</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-0: #f6f6f4;
+    --surface-1: #ffffff;
+    --border: #e2e2e2;
+    --grid: #ececec;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --muted-dot: #c9c9c9;
+    --s2: #257de0;   /* 2-pointers  (slot 1 blue)   */
+    --s3: #f47230;   /* 3-pointers  (slot 2 orange) */
+    --sft: #00b894;  /* free throws (slot 3 aqua)   */
+    --hl: #1757ac;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-0: #111111; --surface-1: #191919; --border: #2e2e2e; --grid: #262626;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --muted-dot: #4a4a4a;
+      --s2: #338ced; --s3: #e76624; --sft: #00a888; --hl: #84b9f3;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-0: #111111; --surface-1: #191919; --border: #2e2e2e; --grid: #262626;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --muted-dot: #4a4a4a;
+    --s2: #338ced; --s3: #e76624; --sft: #00a888; --hl: #84b9f3;
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  .viz-root {
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--surface-0); color: var(--text-primary); min-height: 100vh;
+    padding: 24px clamp(12px, 3vw, 40px) 48px;
+  }
+  header h1 { margin: 0 0 4px; font-size: 22px; }
+  header p { margin: 0; color: var(--text-secondary); }
+  header a { color: inherit; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 20px 0 16px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface-1); }
+  .seg button { border: 0; background: transparent; color: var(--text-secondary); padding: 7px 14px; font: inherit; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-1); }
+  select, input[type=search] {
+    font: inherit; color: var(--text-primary); background: var(--surface-1);
+    border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px;
+  }
+  input[type=search] { min-width: 200px; }
+  .spacer { flex: 1; }
+  #themeBtn { font: inherit; background: var(--surface-1); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; cursor: pointer; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+  .tile .k { color: var(--text-secondary); font-size: 12px; }
+  .tile .v { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .sub { color: var(--text-secondary); font-size: 12px; }
+
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 2px; font-size: 16px; }
+  .card .desc { margin: 0 0 10px; color: var(--text-secondary); font-size: 13px; }
+
+  .scatter-wrap { position: relative; }
+  svg text { fill: var(--text-secondary); font-size: 11px; }
+  .axis-title { fill: var(--text-primary); font-size: 12px; }
+  .gridline { stroke: var(--grid); stroke-width: 1; }
+  .avgline { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 4 4; opacity: .7; }
+  .dot { stroke: var(--surface-1); stroke-width: 2; }
+
+  .tip {
+    position: absolute; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.15); white-space: nowrap; opacity: 0; transition: opacity .08s; z-index: 5;
+  }
+  .tip b { display: block; margin-bottom: 4px; font-size: 13px; }
+  .tip .row { display: flex; justify-content: space-between; gap: 16px; }
+  .tip .row span:first-child { color: var(--text-secondary); }
+  .tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 8px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--surface-1); font-size: 12px; color: var(--text-secondary); font-weight: 600; cursor: pointer; user-select: none; }
+  th.nosort { cursor: default; }
+  th[aria-sort="descending"]::after { content: " ▼"; font-size: 9px; }
+  th[aria-sort="ascending"]::after { content: " ▲"; font-size: 9px; }
+  th.grp { text-align: center; cursor: default; border-bottom: 0; color: var(--text-primary); }
+  td.l, th.l { text-align: left; }
+  td.rk { color: var(--text-secondary); }
+  tbody tr:hover { background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+  td.sep, th.sep { border-left: 1px solid var(--border); }
+
+  .bar { display: flex; gap: 2px; width: 160px; height: 12px; }
+  .bar span { display: block; height: 100%; }
+  .bar span:first-child { border-radius: 4px 0 0 4px; }
+  .bar span:last-child { border-radius: 0 4px 4px 0; }
+  .bar .b2 { background: var(--s2); } .bar .b3 { background: var(--s3); } .bar .bft { background: var(--sft); }
+  .heat { border-radius: 4px; padding: 2px 6px; }
+  .gamebar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .gamebar button, .chip { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  input[type=date] { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+  .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; max-height: 260px; overflow-y: auto; }
+  .chip { text-align: left; padding: 8px 10px; }
+  .chip .t { display: block; font-weight: 600; }
+  .chip .m { display: block; color: var(--text-secondary); font-size: 12px; }
+  .chip[aria-pressed="true"] { border-color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--text-primary); }
+  .chip:disabled { cursor: default; opacity: .55; }
+  .mu { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 16px; }
+  .mu h3 { margin: 0; font-size: 18px; }
+  .mu .line { color: var(--text-secondary); margin: 2px 0 14px; }
+  .mu-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 14px; }
+  @media (max-width: 760px) { .mu-teams { grid-template-columns: 1fr; } }
+  .mu-team { border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .mu-team .n { font-weight: 600; font-size: 15px; }
+  .mu-team .c { color: var(--text-secondary); font-size: 12px; margin-bottom: 8px; }
+  .mu-team .lbl { font-size: 12px; color: var(--text-secondary); margin: 8px 0 3px; display: flex; justify-content: space-between; }
+  .mu-team .bar { width: 100%; height: 14px; }
+  .mu table td:first-child, .mu table th:first-child { text-align: left; }
+  .mu table td.avg { color: var(--text-secondary); }
+  tr.confrow td { background: color-mix(in srgb, var(--text-primary) 6%, var(--surface-1)); font-weight: 600; color: var(--text-primary); padding-top: 9px; }
+  tr.confrow td span { color: var(--text-secondary); font-weight: 400; font-size: 12px; margin-left: 6px; }
+  tr.confrow:hover { background: none; }
+  .tblhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 2px; }
+  .tblhead h2 { margin: 0; }
+  .tblconf { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); margin-left: auto; }
+  .tblcount { color: var(--text-secondary); font-size: 12px; }
+  footer { color: var(--text-secondary); font-size: 12px; margin-top: 8px; }
+  @media (forced-colors: active) { .bar span { border: 1px solid CanvasText; } }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <h1>NCAA Men's Basketball Shooting Profiles</h1>
+    <p id="subtitle"></p>
+  </header>
+
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Side">
+      <button data-side="off" aria-pressed="true">Offense</button>
+      <button data-side="def" aria-pressed="false">Defense (opponents)</button>
+    </div>
+    <select id="conf" aria-label="Conference"><option value="">All conferences</option></select>
+    <input id="q" type="search" placeholder="Search team…" aria-label="Search team">
+    <span class="spacer"></span>
+    <button id="themeBtn" type="button">Toggle theme</button>
+  </div>
+
+  <section class="card" id="gamesCard">
+    <h2>Games</h2>
+    <p class="desc">Pick a date and a game to compare both teams' shooting profiles. The two teams are also highlighted in the chart and table below.</p>
+    <div class="gamebar">
+      <button type="button" id="dPrev" aria-label="Previous day">&#9664;</button>
+      <input type="date" id="gDate" aria-label="Game date">
+      <button type="button" id="dNext" aria-label="Next day">&#9654;</button>
+      <button type="button" id="dToday">Today</button>
+      <span id="gCount" style="color:var(--text-secondary);font-size:12px"></span>
+      <span class="spacer"></span>
+      <button type="button" id="gClear" hidden>Clear selection</button>
+    </div>
+    <div class="games" id="games"></div>
+    <div class="mu" id="matchup" hidden></div>
+  </section>
+
+  <div class="tiles" id="tiles"></div>
+
+  <section class="card">
+    <h2>Shot selection vs 3-point accuracy</h2>
+    <p class="desc">Each dot is a team. Further right = more of its shots are 3s; higher = better 3P%. Dashed lines are the D-I averages. Teams outside the selected conference/search are gray.</p>
+    <div class="scatter-wrap" id="scatterWrap">
+      <svg id="scatter" width="100%" height="440" role="img" aria-label="Scatter plot of 3-point attempt rate versus 3-point percentage"></svg>
+      <div class="tip" id="tip"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="tblhead">
+      <h2>Team table</h2>
+      <label class="tblconf">Conference
+        <select id="conf2" aria-label="Team table conference"><option value="">All conferences</option></select>
+      </label>
+      <span id="tblCount" class="tblcount"></span>
+    </div>
+    <p class="desc">Grouped by conference by default (click <b>Conf</b> to return to it). Click any other column header to sort. <b>Shot mix</b> = share of field-goal attempts that are 2s vs 3s. <b>Point share</b> = share of total points scored from 2s, 3s, and free throws.</p>
+    <div class="legend">
+      <span><i style="background:var(--s2)"></i>2-pointers</span>
+      <span><i style="background:var(--s3)"></i>3-pointers</span>
+      <span><i style="background:var(--sft)"></i>Free throws</span>
+    </div>
+    <div class="table-wrap">
+      <table id="tbl">
+        <thead>
+          <tr>
+            <th class="grp nosort" colspan="4"></th>
+            <th class="grp nosort sep" colspan="2">Shooting %</th>
+            <th class="grp nosort sep" colspan="3">Shot mix (% of FGA)</th>
+            <th class="grp nosort sep" colspan="4">Point share (% of points)</th>
+          </tr>
+          <tr id="hdr"></tr>
+        </thead>
+        <tbody id="body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer id="foot"></footer>
+</div>
+
+<script src="data.js"></script>
+<script>
+(() => {
+  const D = window.SHOT_DATA;
+  if (!D) { document.getElementById('subtitle').textContent = 'data.js not found — run: python -I build_data.py'; return; }
+  const teams = D.teams;
+  const state = { side: 'off', conf: '', q: '', sort: 'conf', dir: 1, pair: null, game: null };
+  const byName = Object.fromEntries(teams.map(t => [t.team, t]));
+
+  document.getElementById('subtitle').innerHTML =
+    `${D.season} season · ${teams.length} Division I teams · data from <a href="https://barttorvik.com" target="_blank" rel="noopener">barttorvik.com</a>, updated ${D.updated}`;
+  document.getElementById('foot').textContent =
+    'Point share is derived from per-FGA rates: 2s = 2 × 2PA rate × 2P%, 3s = 3 × 3PA rate × 3P%, FTs = FTA/FGA × FT%. Refresh data with: python -I build_data.py';
+
+  // Conference dropdown
+  // Conference display order: these first, then the rest alphabetically by full name
+  const CONF_NAMES = {
+    ACC: 'ACC', B10: 'Big Ten', B12: 'Big 12', BE: 'Big East', SEC: 'SEC', MWC: 'Mountain West', P12: 'Pac-12',
+    A10: 'Atlantic 10', AE: 'America East', ASun: 'ASUN', Amer: 'American', BSky: 'Big Sky', BSth: 'Big South',
+    BW: 'Big West', CAA: 'Coastal Athletic', CUSA: 'Conference USA', Horz: 'Horizon', Ivy: 'Ivy League',
+    MAC: 'Mid-American', MEAC: 'MEAC', MVC: 'Missouri Valley', Metro: 'MAAC', NEC: 'Northeast', OVC: 'Ohio Valley',
+    Pat: 'Patriot', SB: 'Sun Belt', SC: 'Southern', SWAC: 'SWAC', Slnd: 'Southland', Sum: 'Summit',
+    UAC: 'United Athletic', WCC: 'West Coast',
+  };
+  const PRIORITY = ['ACC', 'B10', 'B12', 'BE', 'SEC', 'MWC', 'P12'];
+  const confName = c => CONF_NAMES[c] || c || 'Independent';
+  const confs = [...new Set(teams.map(t => t.conf).filter(Boolean))].sort((a, b) => {
+    const pa = PRIORITY.indexOf(a), pb = PRIORITY.indexOf(b);
+    if (pa >= 0 || pb >= 0) return (pa < 0 ? 99 : pa) - (pb < 0 ? 99 : pb);
+    return confName(a).localeCompare(confName(b));
+  });
+  const confRank = Object.fromEntries(confs.map((c, i) => [c, i]));
+  const sel = document.getElementById('conf');
+  const sel2 = document.getElementById('conf2');
+  confs.forEach(c => {
+    const o = `<option value="${c}">${confName(c)}</option>`;
+    sel.insertAdjacentHTML('beforeend', o); sel2.insertAdjacentHTML('beforeend', o);
+  });
+
+  const COLS = [
+    { k: 'rank', label: '#', nosort: true },
+    { k: 'team', label: 'Team', l: true },
+    { k: 'conf', label: 'Conf', l: true },
+    { k: 'rec', label: 'Record', nosort: true },
+    { k: 'p2', label: '2P%', sep: true, heat: true },
+    { k: 'p3', label: '3P%', heat: true },
+    { k: 'r2', label: '2PA %', sep: true },
+    { k: 'r3', label: '3PA %' },
+    { k: 'mix', label: '2s | 3s', nosort: true },
+    { k: 's2', label: 'From 2s', sep: true },
+    { k: 's3', label: 'From 3s' },
+    { k: 'sft', label: 'From FT' },
+    { k: 'share', label: '2s | 3s | FT', nosort: true },
+  ];
+
+  const hdr = document.getElementById('hdr');
+  hdr.innerHTML = COLS.map(c =>
+    `<th data-k="${c.k}" class="${[c.l?'l':'', c.sep?'sep':'', c.nosort?'nosort':''].join(' ')}">${c.label}</th>`).join('');
+  hdr.addEventListener('click', e => {
+    const th = e.target.closest('th'); if (!th || th.classList.contains('nosort')) return;
+    const k = th.dataset.k;
+    if (state.sort === k) state.dir *= -1; else { state.sort = k; state.dir = (k === 'team' || k === 'conf') ? 1 : -1; }
+    render();
+  });
+
+  document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => {
+    state.side = b.dataset.side;
+    document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    render();
+  }));
+  const setConf = v => { state.conf = v; sel.value = v; sel2.value = v; clearGame(); renderGames(); render(); };
+  sel.addEventListener('change', () => setConf(sel.value));
+  sel2.addEventListener('change', () => setConf(sel2.value));
+  document.getElementById('q').addEventListener('input', e => { state.q = e.target.value.trim().toLowerCase(); clearGame(); renderGames(); render(); });
+  document.getElementById('themeBtn').addEventListener('click', () => {
+    const root = document.documentElement;
+    const isDark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    root.dataset.theme = isDark ? 'light' : 'dark';
+    render();
+  });
+
+  const val = (t, k) => (k === 'team' || k === 'conf') ? t[k] : t[state.side][k];
+  const matches = t => state.pair ? state.pair.includes(t.team) : (!state.conf || t.conf === state.conf) && (!state.q || t.team.toLowerCase().includes(state.q));
+  const mean = (arr, k) => arr.reduce((s, t) => s + t[state.side][k], 0) / arr.length;
+  const fmt = v => v.toFixed(1);
+
+  // Percentile rank among all teams for heat shading (offense: high is good; defense: low is good)
+  function pct(k, v, side = state.side) {
+    const vals = teams.map(t => t[side][k]);
+    const below = vals.filter(x => x < v).length;
+    return below / (vals.length - 1);
+  }
+  function heatStyle(k, v, side = state.side) {
+    let p = pct(k, v, side); if (side === 'def') p = 1 - p;   // good defense = low opp %
+    const d = p - 0.5;                                        // diverging around median
+    const col = d >= 0 ? 'var(--s2)' : '#ec4647';
+    const a = Math.round(Math.abs(d) * 2 * 45);
+    return a < 4 ? '' : `background: color-mix(in srgb, ${col} ${a}%, transparent)`;
+  }
+
+  function tiles(list) {
+    const pool = list.length ? list : teams;
+    const label = state.pair ? 'These 2 teams' : state.conf || (state.q ? 'Filtered teams' : 'D-I average');
+    const t = (k, v, sub) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="sub">${sub}</div></div>`;
+    const all = (k) => (state.pair || state.conf || state.q) ? `${label} · D-I avg ${fmt(mean(teams, k))}%` : 'D-I average';
+    document.getElementById('tiles').innerHTML = [
+      t('2P%', fmt(mean(pool, 'p2')) + '%', all('p2')),
+      t('3P%', fmt(mean(pool, 'p3')) + '%', all('p3')),
+      t('Shots that are 3s', fmt(mean(pool, 'r3')) + '%', all('r3')),
+      t('Points from 3s', fmt(mean(pool, 's3')) + '%', all('s3')),
+      t('Points from 2s', fmt(mean(pool, 's2')) + '%', all('s2')),
+    ].join('');
+  }
+
+  function table(list) {
+    document.getElementById('tblCount').textContent =
+      state.pair ? 'Showing selected game' : `${list.length} team${list.length === 1 ? '' : 's'}`;
+    const byConf = state.sort === 'conf';
+    const rows = [...list].sort((a, b) => {
+      if (byConf) return ((confRank[a.conf] ?? 999) - (confRank[b.conf] ?? 999)) * state.dir || a.team.localeCompare(b.team);
+      const x = val(a, state.sort), y = val(b, state.sort);
+      return (typeof x === 'string' ? x.localeCompare(y) : x - y) * state.dir;
+    });
+    hdr.querySelectorAll('th').forEach(th => th.removeAttribute('aria-sort'));
+    const active = hdr.querySelector(`th[data-k="${state.sort}"]`);
+    if (active) active.setAttribute('aria-sort', state.dir < 0 ? 'descending' : 'ascending');
+
+    let n = 0;
+    document.getElementById('body').innerHTML = rows.map((t, i) => {
+      const s = t[state.side];
+      let head = '';
+      if (byConf && (i === 0 || rows[i - 1].conf !== t.conf)) {
+        n = 0;
+        const cnt = rows.filter(r => r.conf === t.conf).length;
+        head = `<tr class="confrow"><td colspan="13" class="l">${confName(t.conf)} <span>${cnt} teams</span></td></tr>`;
+      }
+      i = byConf ? n++ : i;
+      return head + `<tr>
+        <td class="rk">${i + 1}</td>
+        <td class="l"><b>${t.team}</b></td>
+        <td class="l">${confName(t.conf)}</td>
+        <td>${t.rec}</td>
+        <td class="sep"><span class="heat" style="${heatStyle('p2', s.p2)}">${fmt(s.p2)}</span></td>
+        <td><span class="heat" style="${heatStyle('p3', s.p3)}">${fmt(s.p3)}</span></td>
+        <td class="sep">${fmt(s.r2)}</td>
+        <td>${fmt(s.r3)}</td>
+        <td><div class="bar" title="2s ${fmt(s.r2)}% · 3s ${fmt(s.r3)}%"><span class="b2" style="flex:${s.r2}"></span><span class="b3" style="flex:${s.r3}"></span></div></td>
+        <td class="sep">${fmt(s.s2)}</td>
+        <td>${fmt(s.s3)}</td>
+        <td>${fmt(s.sft)}</td>
+        <td><div class="bar" title="2s ${fmt(s.s2)}% · 3s ${fmt(s.s3)}% · FT ${fmt(s.sft)}%"><span class="b2" style="flex:${s.s2}"></span><span class="b3" style="flex:${s.s3}"></span><span class="bft" style="flex:${s.sft}"></span></div></td>
+      </tr>`;
+    }).join('') || `<tr><td colspan="13" class="l">No teams match.</td></tr>`;
+  }
+
+  // ---------- Scatter ----------
+  const svg = document.getElementById('scatter');
+  const tip = document.getElementById('tip');
+  const wrap = document.getElementById('scatterWrap');
+  const NS = 'http://www.w3.org/2000/svg';
+
+  function scatter(list) {
+    const W = svg.clientWidth || 900, H = 440, m = { t: 16, r: 20, b: 46, l: 52 };
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.innerHTML = '';
+    const xs = teams.map(t => t[state.side].r3), ys = teams.map(t => t[state.side].p3);
+    const pad = (a, b) => [Math.floor(a - 1), Math.ceil(b + 1)];
+    const [x0, x1] = pad(Math.min(...xs), Math.max(...xs));
+    const [y0, y1] = pad(Math.min(...ys), Math.max(...ys));
+    const X = v => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r);
+    const Y = v => H - m.b - (v - y0) / (y1 - y0) * (H - m.t - m.b);
+    const el = (n, a, txt) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; svg.appendChild(e); return e; };
+    const step = (lo, hi) => { const r = hi - lo; return r > 30 ? 10 : r > 12 ? 5 : 2; };
+
+    for (let v = Math.ceil(x0 / step(x0, x1)) * step(x0, x1); v <= x1; v += step(x0, x1)) {
+      el('line', { x1: X(v), x2: X(v), y1: m.t, y2: H - m.b, class: 'gridline' });
+      el('text', { x: X(v), y: H - m.b + 16, 'text-anchor': 'middle' }, v + '%');
+    }
+    for (let v = Math.ceil(y0 / step(y0, y1)) * step(y0, y1); v <= y1; v += step(y0, y1)) {
+      el('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), class: 'gridline' });
+      el('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, v + '%');
+    }
+    el('text', { x: (m.l + W - m.r) / 2, y: H - 8, 'text-anchor': 'middle', class: 'axis-title' },
+      `Share of FGA that are 3s${state.side === 'def' ? ' (opponents)' : ''} →`);
+    el('text', { x: -(m.t + H - m.b) / 2, y: 14, transform: 'rotate(-90)', 'text-anchor': 'middle', class: 'axis-title' },
+      `3P%${state.side === 'def' ? ' allowed' : ''} →`);
+
+    const ax = mean(teams, 'r3'), ay = mean(teams, 'p3');
+    el('line', { x1: X(ax), x2: X(ax), y1: m.t, y2: H - m.b, class: 'avgline' });
+    el('line', { x1: m.l, x2: W - m.r, y1: Y(ay), y2: Y(ay), class: 'avgline' });
+    el('text', { x: X(ax) + 4, y: m.t + 10 }, `avg ${fmt(ax)}%`);
+    el('text', { x: W - m.r - 4, y: Y(ay) - 5, 'text-anchor': 'end' }, `avg ${fmt(ay)}%`);
+
+    const on = new Set(list);
+    const filtered = state.pair || state.conf || state.q;
+    const ordered = [...teams].sort((a, b) => on.has(a) - on.has(b)); // highlighted on top
+    for (const t of ordered) {
+      const s = t[state.side], hi = !filtered || on.has(t);
+      const c = el('circle', { cx: X(s.r3), cy: Y(s.p3), r: filtered && hi ? 6 : 4.5, class: 'dot',
+        fill: hi ? (filtered ? 'var(--hl)' : 'var(--s2)') : 'var(--muted-dot)' });
+      c._t = t;
+      if (filtered && hi && list.length <= 16) {
+        el('text', { x: X(s.r3) + 8, y: Y(s.p3) + 4, style: 'fill:var(--text-primary)' }, t.team);
+      }
+    }
+  }
+
+  // Nearest-dot hover (hit target larger than the mark)
+  svg.addEventListener('mousemove', e => {
+    const pt = svg.getBoundingClientRect();
+    const vb = svg.viewBox.baseVal, sx = vb.width / pt.width;
+    const mx = (e.clientX - pt.left) * sx, my = (e.clientY - pt.top) * sx;
+    let best = null, bd = 18 * sx;
+    svg.querySelectorAll('circle').forEach(c => {
+      const d = Math.hypot(c.cx.baseVal.value - mx, c.cy.baseVal.value - my);
+      if (d < bd) { bd = d; best = c; }
+    });
+    svg.querySelectorAll('circle[stroke-width="3"]').forEach(c => { c.removeAttribute('stroke-width'); c.removeAttribute('stroke'); });
+    if (!best) { tip.style.opacity = 0; return; }
+    best.setAttribute('stroke', 'var(--text-primary)'); best.setAttribute('stroke-width', '3');
+    const t = best._t, s = t[state.side];
+    const row = (k, v, sw) => `<div class="row"><span>${sw ? `<i class="sw" style="background:${sw}"></i>` : ''}${k}</span><span>${v}</span></div>`;
+    tip.innerHTML = `<b>${t.team} <span style="color:var(--text-secondary);font-weight:400">${confName(t.conf)} · ${t.rec}</span></b>` +
+      row('2P%', fmt(s.p2) + '%') + row('3P%', fmt(s.p3) + '%') +
+      row('Shots that are 2s', fmt(s.r2) + '%', 'var(--s2)') + row('Shots that are 3s', fmt(s.r3) + '%', 'var(--s3)') +
+      row('Points from 2s', fmt(s.s2) + '%', 'var(--s2)') + row('Points from 3s', fmt(s.s3) + '%', 'var(--s3)') +
+      row('Points from FT', fmt(s.sft) + '%', 'var(--sft)');
+    const wr = wrap.getBoundingClientRect();
+    let left = e.clientX - wr.left + 14, top = e.clientY - wr.top + 14;
+    tip.style.opacity = 1;
+    if (left + tip.offsetWidth > wr.width) left = e.clientX - wr.left - tip.offsetWidth - 14;
+    if (top + tip.offsetHeight > wr.height) top = e.clientY - wr.top - tip.offsetHeight - 14;
+    tip.style.left = left + 'px'; tip.style.top = top + 'px';
+  });
+  svg.addEventListener('mouseleave', () => { tip.style.opacity = 0; });
+
+  // ---------- Games ----------
+  const games = D.games || [];
+  const gDate = document.getElementById('gDate');
+  const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const todayIso = iso(new Date());
+  gDate.value = todayIso;
+  if (games.length) { gDate.min = games[0][0]; gDate.max = games[games.length - 1][0]; }
+  const shift = n => { const d = new Date(gDate.value + 'T12:00'); d.setDate(d.getDate() + n); gDate.value = iso(d); renderGames(); };
+  document.getElementById('dPrev').onclick = () => shift(-1);
+  document.getElementById('dNext').onclick = () => shift(1);
+  document.getElementById('dToday').onclick = () => { gDate.value = todayIso; renderGames(); };
+  gDate.addEventListener('change', renderGames);
+  document.getElementById('gClear').onclick = () => { clearGame(); renderGames(); render(); };
+
+  function clearGame() {
+    state.pair = null; state.game = null;
+    document.getElementById('matchup').hidden = true;
+    document.getElementById('gClear').hidden = true;
+  }
+
+  function renderGames() {
+    const day = games.filter(g => g[0] === gDate.value);
+    document.getElementById('gCount').textContent = `${day.length} game${day.length === 1 ? '' : 's'}`;
+    const box = document.getElementById('games');
+    if (!day.length) { box.innerHTML = '<span style="color:var(--text-secondary)">No games on this date.</span>'; return; }
+    box.innerHTML = day.map((g, i) => {
+      const ok = byName[g[1]] && byName[g[2]];
+      const sub = g[5] ? 'Final: ' + g[5] : (g[4] || '');
+      return `<button class="chip" data-i="${i}" aria-pressed="${state.game === g}" ${ok ? '' : 'disabled title="Non-D-I opponent - no stats"'}>
+        <span class="t">${g[1]} ${g[3] ? 'vs' : '@'} ${g[2]}</span>
+        <span class="m">${ok ? sub : 'Non-D-I opponent'}</span></button>`;
+    }).join('');
+    box.querySelectorAll('.chip').forEach(b => b.onclick = () => selectGame(day[+b.dataset.i]));
+  }
+
+  function selectGame(g) {
+    state.game = g; state.pair = [g[1], g[2]];
+    state.conf = ''; sel.value = ''; sel2.value = ''; state.q = ''; document.getElementById('q').value = '';
+    document.getElementById('gClear').hidden = false;
+    renderGames(); renderMatchup(); render();
+  }
+
+  const meanSide = (side, k) => teams.reduce((s, t) => s + t[side][k], 0) / teams.length;
+
+  function renderMatchup() {
+    const g = state.game, A = byName[g[1]], H = byName[g[2]], el = document.getElementById('matchup');
+    const card = t => {
+      const o = t.off;
+      return `<div class="mu-team"><div class="n">${t.team}</div><div class="c">${confName(t.conf)} &middot; ${t.rec}</div>
+        <div class="lbl"><span>Shot mix</span><span>2s ${fmt(o.r2)}% &middot; 3s ${fmt(o.r3)}%</span></div>
+        <div class="bar"><span class="b2" style="flex:${o.r2}"></span><span class="b3" style="flex:${o.r3}"></span></div>
+        <div class="lbl"><span>Point share</span><span>2s ${fmt(o.s2)}% &middot; 3s ${fmt(o.s3)}% &middot; FT ${fmt(o.sft)}%</span></div>
+        <div class="bar"><span class="b2" style="flex:${o.s2}"></span><span class="b3" style="flex:${o.s3}"></span><span class="bft" style="flex:${o.sft}"></span></div></div>`;
+    };
+    const M = [['p2', '2P%'], ['p3', '3P%'], ['r2', 'Shots that are 2s'], ['r3', 'Shots that are 3s'],
+               ['s2', 'Points from 2s'], ['s3', 'Points from 3s'], ['sft', 'Points from FT']];
+    const cell = (t, side, k, cls = '') => {
+      const v = t[side][k], h = (k === 'p2' || k === 'p3') ? heatStyle(k, v, side) : '';
+      return `<td class="${cls}"><span class="heat" style="${h}">${fmt(v)}</span></td>`;
+    };
+    el.innerHTML = `<h3>${A.team} ${g[3] ? 'vs' : '@'} ${H.team}</h3>
+      <div class="line">${g[0]}${g[3] ? ' &middot; neutral site' : ''} &middot; ${g[5] ? 'Final: ' + g[5] : 'T-Rank projection: ' + (g[4] || '-')}</div>
+      <div class="mu-teams">${card(A)}${card(H)}</div>
+      <div class="table-wrap"><table>
+        <thead>
+          <tr><th class="grp nosort"></th><th class="grp nosort sep" colspan="2">When ${A.team} has the ball</th><th class="grp nosort sep" colspan="2">When ${H.team} has the ball</th><th class="grp nosort sep"></th></tr>
+          <tr><th class="nosort">Stat (%)</th><th class="nosort sep">${A.team} offense</th><th class="nosort">${H.team} D allows</th><th class="nosort sep">${H.team} offense</th><th class="nosort">${A.team} D allows</th><th class="nosort sep">D-I avg</th></tr>
+        </thead>
+        <tbody>${M.map(([k, lab]) => `<tr><td>${lab}</td>
+          ${cell(A, 'off', k, 'sep')}${cell(H, 'def', k)}
+          ${cell(H, 'off', k, 'sep')}${cell(A, 'def', k)}
+          <td class="sep avg">${fmt(meanSide('off', k))}</td></tr>`).join('')}</tbody>
+      </table></div>
+      <p class="desc" style="margin-top:8px">Shading on 2P% / 3P%: blue = better than the median D-I team, red = worse (for defense, a lower % allowed is better).</p>`;
+    el.hidden = false;
+  }
+
+  function render() {
+    const list = teams.filter(matches);
+    tiles(list); table(list); scatter(list);
+  }
+  window.addEventListener('resize', () => scatter(teams.filter(matches)));
+  renderGames();
+  render();
+})();
+</script>
+</body>
+</html>
