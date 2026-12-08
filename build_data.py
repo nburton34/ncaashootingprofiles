@@ -29,19 +29,18 @@ ti, ci, wi = rh.index("team"), rh.index("conf"), rh.index("record")
 meta = {r[ti]: (r[ci], r[wi]) for r in res[1:] if len(r) > wi}
 
 # fffinal columns are positional (duplicate "Rk" headers):
-# 5 FTR, 7 FTR D, 17 3P%, 19 3P% D, 21 2P%, 23 2P% D, 25 FT%, 27 FT% D, 29 3P rate, 31 3P rate D
-def side(r, ftr, p3, p2, ft, r3):
-    ftr, p3, p2, ft, r3 = (float(r[i]) for i in (ftr, p3, p2, ft, r3))
+# 17 3P%, 19 3P% D, 21 2P%, 23 2P% D, 29 3P rate, 31 3P rate D
+def side(r, p3, p2, r3):
+    p3, p2, r3 = (float(r[i]) for i in (p3, p2, r3))
     rate3 = r3 / 100
     pts3 = 3 * rate3 * p3 / 100          # points per FGA from 3s
     pts2 = 2 * (1 - rate3) * p2 / 100    # points per FGA from 2s
-    ptsft = (ftr / 100) * (ft / 100)     # points per FGA from FTs
-    tot = pts3 + pts2 + ptsft
+    tot = pts3 + pts2                    # field-goal points only (no free throws)
+    s3 = round(100 * pts3 / tot, 1)
     return {
-        "p2": round(p2, 1), "p3": round(p3, 1), "ft": round(ft, 1),
-        "r2": round(100 - r3, 1), "r3": round(r3, 1), "ftr": round(ftr, 1),
-        "s2": round(100 * pts2 / tot, 1), "s3": round(100 * pts3 / tot, 1),
-        "sft": round(100 * ptsft / tot, 1),
+        "p2": round(p2, 1), "p3": round(p3, 1),
+        "r2": round(100 - r3, 1), "r3": round(r3, 1),
+        "s2": round(100 - s3, 1), "s3": s3,
     }
 
 teams = []
@@ -51,8 +50,8 @@ for r in ff[1:]:
     conf, rec = meta.get(r[0], ("", ""))
     teams.append({
         "team": r[0], "conf": conf, "rec": rec,
-        "off": side(r, 5, 17, 21, 25, 29),
-        "def": side(r, 7, 19, 23, 27, 31),
+        "off": side(r, 17, 21, 29),
+        "def": side(r, 19, 23, 31),
     })
 
 # Season schedule (no header). 1 date m/d/yy, 3 "N Team at N Team" / "vs.", 4 T-Rank line,
